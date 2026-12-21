@@ -4,7 +4,28 @@
 
 @layer base {
   body {
-    background-color: #FAFAF9;
-    color: #1C1917;
+    background-color: #16191D;
+    color: #E6E9EE;
+    font-family: 'DM Sans', system-ui, -apple-system, sans-serif;
   }
+
+  code, pre, .font-mono {
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  }
+}
+
+/* Subtle horizontal scrollbar styling for 24h timeline */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+::-webkit-scrollbar-track {
+  background: #111317;
+}
+::-webkit-scrollbar-thumb {
+  background: #2C313A;
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #3F4652;
 }
