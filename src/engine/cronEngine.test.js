@@ -7,9 +7,11 @@ import {
   computeNextRuns,
   describeCronExpression,
   exportCrontabText,
+  exportGithubActionsYaml,
   getZonedParts,
   parseCronExpression,
   parseCrontabImport,
+  parseGithubActionsYaml,
 } from './cronEngine.js';
 
 test('parseCronExpression validates standard fields, aliases, and macros', () => {
@@ -86,4 +88,24 @@ test('parseCrontabImport and exportCrontabText round-trip CRON_TZ blocks', () =>
   const exported = exportCrontabText(imported);
   assert.ok(exported.includes('CRON_TZ=Asia/Kolkata'));
   assert.ok(exported.includes('15 8 * * MON-FRI'));
+});
+
+test('exportGithubActionsYaml and parseGithubActionsYaml round-trip UTC schedules', () => {
+  const fleet = [
+    { id: '1', name: 'Nightly Backup', expression: '0 2 * * *', timeZone: 'UTC', enabled: true },
+    { id: '2', name: 'Disabled Job', expression: '*/5 * * * *', timeZone: 'UTC', enabled: false },
+    { id: '3', name: 'IST Digest', expression: '30 5 * * *', timeZone: 'Asia/Kolkata', enabled: true },
+  ];
+  const yaml = exportGithubActionsYaml(fleet);
+  assert.ok(yaml.includes('schedule:'));
+  assert.ok(yaml.includes("- cron: '0 2 * * *' # Nightly Backup"));
+  assert.ok(yaml.includes('convert to UTC!'));
+  assert.equal(yaml.includes('Disabled Job'), false);
+
+  const imported = parseGithubActionsYaml(yaml);
+  assert.equal(imported.length, 2);
+  assert.equal(imported[0].name, 'Nightly Backup');
+  assert.equal(imported[0].expression, '0 2 * * *');
+  assert.equal(imported[0].timeZone, 'UTC');
+  assert.equal(imported[1].name, 'IST Digest');
 });

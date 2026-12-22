@@ -6,9 +6,11 @@ import {
   computeNextRuns,
   describeCronExpression,
   exportCrontabText,
+  exportGithubActionsYaml,
   formatZonedTimestamp,
   parseCronExpression,
   parseCrontabImport,
+  parseGithubActionsYaml,
 } from './engine/cronEngine';
 import { EXPRESSION_PRESETS, INITIAL_FLEET } from './engine/presets';
 import { ClockRail } from './components/ClockRail';
@@ -41,7 +43,8 @@ export function App() {
   const [fleet, setFleet] = useState(INITIAL_FLEET);
   const [newJob, setNewJob] = useState({ name: '', expression: '0 0 * * *', timeZone: 'UTC' });
 
-  // Crontab I/O state
+  // Crontab / GitHub Actions YAML I/O state
+  const [ioFormat, setIoFormat] = useState('crontab'); // 'crontab' | 'gha'
   const [importRaw, setImportRaw] = useState('');
   const [ioNotice, setIoNotice] = useState('');
 
@@ -97,20 +100,26 @@ export function App() {
   };
 
   const handleImport = () => {
-    const parsedJobs = parseCrontabImport(importRaw, viewTimeZone);
+    const looksYaml = ioFormat === 'gha' || /^\s*-\s*cron:/m.test(importRaw);
+    const parsedJobs = looksYaml
+      ? parseGithubActionsYaml(importRaw)
+      : parseCrontabImport(importRaw, viewTimeZone);
     if (parsedJobs.length === 0) {
-      setIoNotice('No valid cron entries detected.');
+      setIoNotice(looksYaml ? 'No valid GitHub Actions cron entries detected.' : 'No valid cron entries detected.');
       return;
     }
     setFleet((prev) => [...prev, ...parsedJobs]);
     setImportRaw('');
-    setIoNotice(`Appended ${parsedJobs.length} job(s) to the fleet.`);
+    setIoNotice(`Appended ${parsedJobs.length} job(s) from ${looksYaml ? 'GitHub Actions YAML' : 'crontab'}.`);
   };
+
+  const exportedScheduleText =
+    ioFormat === 'gha' ? exportGithubActionsYaml(fleet) : exportCrontabText(fleet);
 
   const handleCopyExport = async () => {
     try {
-      await navigator.clipboard.writeText(exportCrontabText(fleet));
-      setIoNotice('Copied crontab export to clipboard.');
+      await navigator.clipboard.writeText(exportedScheduleText);
+      setIoNotice(`Copied ${ioFormat === 'gha' ? 'GitHub Actions YAML' : 'crontab'} export to clipboard.`);
     } catch {
       setIoNotice('Clipboard unavailable in this browser context.');
     }
@@ -436,14 +445,36 @@ export function App() {
           </div>
         )}
 
-        {/* 03: Crontab I/O */}
+        {/* 03: Crontab & GitHub Actions I/O */}
         {activeView === 'io' && (
           <div className="max-w-4xl space-y-5">
-            <div className="border-b border-[#262B33] pb-4">
-              <h1 className="text-lg font-semibold text-[#F3F4F6]">Crontab Import &amp; Export</h1>
-              <p className="text-xs text-[#8B93A1] mt-0.5">
-                Paste standard crontab blocks with CRON_TZ variables or export your staggered fleet.
-              </p>
+            <div className="flex flex-wrap items-end justify-between gap-3 border-b border-[#262B33] pb-4">
+              <div>
+                <h1 className="text-lg font-semibold text-[#F3F4F6]">Schedule Import &amp; Export</h1>
+                <p className="text-xs text-[#8B93A1] mt-0.5">
+                  Round-trip POSIX crontab blocks or GitHub Actions <code className="font-mono text-[#E89B2D]">on.schedule</code> YAML.
+                </p>
+              </div>
+              <div className="inline-flex rounded border border-[#2C313A] bg-[#1C2026] p-0.5 font-mono text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => setIoFormat('crontab')}
+                  className={`rounded px-2.5 py-1 transition-colors ${
+                    ioFormat === 'crontab' ? 'bg-[#E89B2D] text-[#111317] font-semibold' : 'text-[#9BA3B0] hover:text-white'
+                  }`}
+                >
+                  Crontab
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIoFormat('gha')}
+                  className={`rounded px-2.5 py-1 transition-colors ${
+                    ioFormat === 'gha' ? 'bg-[#E89B2D] text-[#111317] font-semibold' : 'text-[#9BA3B0] hover:text-white'
+                  }`}
+                >
+                  GitHub Actions
+                </button>
+              </div>
             </div>
 
             {ioNotice && (
@@ -455,13 +486,17 @@ export function App() {
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
               <div className="rounded border border-[#262B33] bg-[#1C2026] p-4 space-y-3">
                 <span className="font-mono text-[10px] uppercase tracking-widest text-[#7E8694]">
-                  Import Crontab Lines
+                  {ioFormat === 'gha' ? 'Import GitHub Actions YAML' : 'Import Crontab Lines'}
                 </span>
                 <textarea
                   rows={10}
                   value={importRaw}
                   onChange={(e) => setImportRaw(e.target.value)}
-                  placeholder={`CRON_TZ=Asia/Kolkata\n30 5 * * * /srv/jobs/digest.sh\n@hourly /srv/jobs/health.sh`}
+                  placeholder={
+                    ioFormat === 'gha'
+                      ? `on:\n  schedule:\n    - cron: '0 6 * * *' # Daily sync\n    - cron: '*/30 * * * *' # Health check`
+                      : `CRON_TZ=Asia/Kolkata\n30 5 * * * /srv/jobs/digest.sh\n@hourly /srv/jobs/health.sh`
+                  }
                   className="w-full rounded border border-[#2C313A] bg-[#111317] p-3 font-mono text-xs text-[#E6E9EE] focus:border-[#E89B2D] focus:outline-none"
                 />
                 <button
@@ -476,7 +511,7 @@ export function App() {
               <div className="rounded border border-[#262B33] bg-[#1C2026] p-4 space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="font-mono text-[10px] uppercase tracking-widest text-[#7E8694]">
-                    Exported Schedule
+                    {ioFormat === 'gha' ? 'workflow.yml Schedule' : 'Exported Crontab'}
                   </span>
                   <button
                     type="button"
@@ -487,7 +522,7 @@ export function App() {
                   </button>
                 </div>
                 <pre className="h-[214px] overflow-auto rounded border border-[#2C313A] bg-[#111317] p-3 font-mono text-xs text-[#34D399]">
-                  {exportCrontabText(fleet)}
+                  {exportedScheduleText}
                 </pre>
               </div>
             </div>
